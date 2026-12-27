@@ -1,0 +1,14 @@
+# Frontend
+node_modules/
+dist/
+.vite/
+
+# Rust / Tauri
+src-tauri/target/
+
+# Секреты и локальные файлы
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
