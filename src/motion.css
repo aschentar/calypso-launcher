@@ -1,0 +1,29 @@
+:root { --ease-out: cubic-bezier(0.32, 0.72, 0, 1); }
+
+/* Card scales with the window: 340px minimum, up to 760px on wide screens. */
+main.card {
+  width: clamp(340px, 42vw, 760px);
+  position: relative;
+}
+
+button, input, select, .field, .picker li button {
+  transition:
+    background-color .2s var(--ease-out),
+    border-color .2s var(--ease-out),
+    color .2s var(--ease-out),
+    box-shadow .2s var(--ease-out),
+    transform .25s var(--ease-out),
+    opacity .2s var(--ease-out);
+}
+
+button:active:not(:disabled) {
+  transform: scale(.97);
+  transition-duration: .08s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

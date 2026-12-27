@@ -1,109 +1,62 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AnimatePresence, motion } from "framer-motion";
+import { makeT, resolveLang, translateError } from "./i18n";
+import { buildOf, useSettings } from "./settingsStore";
+import { css } from "./styles";
+import { BuildPage, GeneralPage } from "./Pages";
 
-const css = `
-:root {
-  color-scheme: dark;
-  font-family: -apple-system, "Segoe UI", sans-serif;
-  color: #e8f4f3;
-  background: radial-gradient(circle at 20% 0%, #12424a, #08141c 65%) fixed #08141c;
-}
-* { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; }
-#root { width: 100%; display: grid; justify-items: center; }
-::selection { background: #5fe0cf; color: #06201d; }
-button, input { font: inherit; color: inherit; }
-button { -webkit-appearance: none; appearance: none; cursor: pointer; box-shadow: none; }
-:focus-visible { outline: 2px solid #5fe0cf; outline-offset: 2px; }
+type Page = "main" | "build" | "general";
 
-.card {
-  width: 340px;
-  display: grid;
-  gap: 10px;
-  padding: 28px;
-  border: 1px solid #ffffff17;
-  border-radius: 24px;
-  background: #0f222b;
-}
-h1 { margin: 0 0 10px; text-align: center; font-size: 28px; }
+// Screen depth: moving to a deeper screen slides left, going back slides right.
+const DEPTH: Record<Page, number> = { main: 0, general: 1, build: 1 };
 
-.field {
-  display: grid;
-  gap: 2px;
-  width: 100%;
-  padding: 10px 16px;
-  text-align: left;
-  border: 2px solid transparent;
-  border-radius: 14px;
-  background: #19313b;
-}
-.field:focus-within { border-color: #5fe0cf; }
-.field span { font-size: 13px; color: #8fadb0; }
-.field input { border: 0; outline: 0; padding: 0; background: none; font-weight: 600; }
+const spring = { type: "spring", stiffness: 420, damping: 38, mass: 0.9 } as const;
 
-.picker { position: relative; }
-.picker ul {
-  position: absolute;
-  z-index: 1;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  max-height: 180px;
-  overflow-y: auto;
-  margin: 0;
-  padding: 6px;
-  list-style: none;
-  border-radius: 14px;
-  background: #19313b;
-  box-shadow: 0 12px 30px #0009;
-}
-.picker li button {
-  width: 100%;
-  padding: 8px 10px;
-  text-align: left;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-}
-.picker li button:hover { background: #ffffff12; }
-.picker li button.selected { color: #5fe0cf; font-weight: 600; }
-
-.check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
-.check input { accent-color: #5fe0cf; }
-.play {
-  margin-top: 8px;
-  padding: 18px;
-  border: 0;
-  border-radius: 16px;
-  background: #5fe0cf;
-  color: #06201d;
-  font-size: 18px;
-  font-weight: 700;
-}
-.play:disabled { opacity: 0.55; cursor: default; }
-
-input[type=range] { accent-color: #5fe0cf; }
-select { font: inherit; color: inherit; padding: 6px 8px; border: 0; border-radius: 10px; background: #19313b; }
-.progress { font-size: 13px; color: #8fadb0; }
-progress { width: 100%; accent-color: #5fe0cf; }
-p { margin: 0; min-height: 1.4em; font-size: 14px; text-align: center; overflow-wrap: anywhere; }
-.cancel { padding: 10px; border: 1px solid #ffffff2e; border-radius: 12px; background: none; }
-`;
+const pageVariants = {
+  enter: (d: number) => ({ x: d * 36, opacity: 0 }),
+  center: { x: 0, opacity: 1, transition: spring },
+  exit: (d: number) => ({ x: d * -36, opacity: 0, transition: { duration: 0.15 } }),
+};
 
 export default function App() {
-  const [username, setUsername] = useState(() => localStorage.getItem("username") ?? "Player");
+  const [s, save] = useSettings();
+  const t = makeT(resolveLang(s.lang));
+  const [page, setPage] = useState<Page>("main");
+  const [dir, setDir] = useState(1);
   const [open, setOpen] = useState(false);
-  const [settings, setSettings] = useState(false);
-  const [all, setAll] = useState(() => localStorage.getItem("all") === "true");
-  const [memory, setMemory] = useState(() => Number(localStorage.getItem("memory")) || 2);
-  const [version, setVersion] = useState("");
   const [versions, setVersions] = useState<string[]>([]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
-  const [javaMode, setJavaMode] = useState(() => localStorage.getItem("javaMode") ?? "auto");
-  const [javaPath, setJavaPath] = useState(() => localStorage.getItem("javaPath") ?? "");
+
+  const build = buildOf(s, s.version);
+
+  const go = (next: Page) => {
+    setDir(DEPTH[next] >= DEPTH[page] ? 1 : -1);
+    setPage(next);
+  };
+
+  // Window starts hidden in tauri.conf.json; show it once the app has mounted.
+  useEffect(() => {
+    getCurrentWindow().show().catch(console.error);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = resolveLang(s.lang);
+  }, [s.lang]);
+
+  // Pause background animation while the window is minimized or hidden.
+  useEffect(() => {
+    const sync = () => {
+      document.documentElement.dataset.hidden = String(document.hidden);
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, []);
 
   useEffect(() => {
     const unlisten = listen<number>("progress", (e) => setProgress(e.payload));
@@ -112,181 +65,201 @@ export default function App() {
     };
   }, []);
 
-  function loadVersions() {
-    invoke<string[]>("list_versions", { all })
+  // Reload the list when the snapshots option changes on the general page.
+  useEffect(() => {
+    invoke<string[]>("list_versions", { all: s.all })
       .then((list) => {
         setVersions(list);
-        setVersion((current) => {
-          const wanted = current || localStorage.getItem("version") || "";
-          return list.includes(wanted)
-            ? wanted
-            : list.find((v) => v.startsWith("Vanilla ")) ?? "";
-        });
+        if (!list.includes(s.version)) {
+          save({ version: list.find((v) => v.startsWith("Vanilla ")) ?? list[0] ?? "" });
+        }
       })
-      .catch((error) => setStatus(`Не удалось получить список версий: ${error}`));
-  }
-
-  useEffect(loadVersions, [all]);
+      .catch((error) =>
+        setStatus(t("status.list_failed", { error: translateError(String(error), t) })),
+      );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.all]);
 
   async function play() {
-    localStorage.setItem("username", username.trim());
-    localStorage.setItem("version", version);
     setOpen(false);
     setBusy(true);
     setProgress(null);
-    setStatus("Проверяю файлы...");
+    setStatus(t("status.checking"));
+    const space = s.version.indexOf(" ");
     try {
       const launched = await invoke<boolean>("play", {
-        username: username.trim(),
-        version: version.slice(version.indexOf(" ") + 1),
-        memory,
-        loader: version.slice(0, version.indexOf(" ")).toLowerCase(),
-        javaMode,
-        javaPath: javaMode === "custom" ? javaPath.trim() : null,
+        username: s.username.trim(),
+        version: s.version.slice(space + 1),
+        memory: build.memory,
+        loader: s.version.slice(0, space).toLowerCase(),
+        javaMode: build.javaMode,
+        javaPath: build.javaMode === "custom" ? build.javaPath.trim() : null,
+        jvmArgs: build.jvmArgs.trim(),
       });
-      setStatus(launched ? "Игра запущена." : "Запуск отменён.");
+      setStatus(launched ? t("status.launched") : t("status.cancelled"));
+      if (launched) {
+        await getCurrentWindow().minimize().catch(() => {});
+      }
     } catch (error) {
-      setStatus(`Не получилось запустить: ${error}`);
+      setStatus(t("status.play_failed", { error: translateError(String(error), t) }));
     } finally {
       setBusy(false);
       setProgress(null);
     }
   }
 
-  return (
-    <main className="card">
-      <style>{css}</style>
-      <h1>Calypso</h1>
+  let content;
+  if (page === "build") {
+    content = <BuildPage onBack={() => go("main")} />;
+  } else if (page === "general") {
+    content = <GeneralPage onBack={() => go("main")} />;
+  } else {
+    content = (
+      <>
+        <h1>Calypso</h1>
 
-      <label className="field">
-        <span>Ник</span>
-        <input value={username} maxLength={16} onChange={(e) => setUsername(e.target.value)} />
-      </label>
-
-      <div
-        className="picker"
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
-        }}
-        onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
-      >
-        <button type="button" className="field" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span>Версия</span>
-          <b>{version || "Загрузка списка..."}</b>
-        </button>
-        {open && (
-          <ul>
-            {versions.map((v) => (
-              <li key={v}>
-                <button
-                  type="button"
-                  className={v === version ? "selected" : ""}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    setVersion(v);
-                    setOpen(false);
-                  }}
-                >
-                  {v}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <button className="play" onClick={play} disabled={busy || !version || !username.trim() || (javaMode === "custom" && !javaPath.trim())}>
-        {busy ? "Запускаю..." : "Играть"}
-      </button>
-
-      <button className="cancel" aria-expanded={settings} onClick={() => setSettings(!settings)}>
-        Настройки
-      </button>
-
-      {settings && (
-        <>
-          <label className="field">
-            <span>Память: {memory} ГБ</span>
-            <input
-              type="range"
-              min={1}
-              max={8}
-              value={memory}
-              onChange={(e) => {
-                setMemory(Number(e.target.value));
-                localStorage.setItem("memory", e.target.value);
-              }}
-            />
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={all}
-              onChange={(e) => {
-                setAll(e.target.checked);
-                localStorage.setItem("all", String(e.target.checked));
-              }}
-            />
-            Снапшоты, бета и альфа
-          </label>
-          <label className="field">
-            <span>Java</span>
-            <select
-              value={javaMode}
-              onChange={(e) => {
-                setJavaMode(e.target.value);
-                localStorage.setItem("javaMode", e.target.value);
-              }}
-            >
-              <option value="auto">Рекомендуемая (авто)</option>
-              <option value="system">Системная</option>
-              <option value="custom">Пользовательская</option>
-            </select>
-          </label>
-          {javaMode === "custom" && (
-            <label className="field">
-              <span>Путь к java</span>
-              <input
-                value={javaPath}
-                placeholder="/Library/Java/.../bin/java"
-                onChange={(e) => {
-                  setJavaPath(e.target.value);
-                  localStorage.setItem("javaPath", e.target.value);
-                }}
-              />
-            </label>
-          )}
-          <button className="cancel" onClick={loadVersions}>
-            Обновить список версий
-          </button>
-          <button
-            className="cancel"
-            onClick={() => invoke("open_game_dir").catch((error) => setStatus(String(error)))}
-          >
-            Открыть папку игры
-          </button>
-        </>
-      )}
-
-      {busy && (
-        <button
-          className="cancel"
-          onClick={() => {
-            setStatus("Отменяю...");
-            invoke("cancel");
-          }}
-        >
-          Отменить
-        </button>
-      )}
-
-      {progress !== null && (
-        <label className="progress">
-          Загрузка: {progress}%
-          <progress value={progress} max={100} />
+        <label className="field">
+          <span>{t("nick")}</span>
+          <input
+            type="text"
+            value={s.username}
+            maxLength={16}
+            onChange={(e) => save({ username: e.target.value })}
+          />
         </label>
-      )}
-      <p role="status">{status}</p>
-    </main>
+
+        <div className="row">
+          <div
+            className="picker"
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+            }}
+            onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+          >
+            <button type="button" className="field" aria-expanded={open} onClick={() => setOpen(!open)}>
+              <span>{t("version")}</span>
+              <b>{s.version || t("version.loading")}</b>
+            </button>
+            <AnimatePresence>
+              {open && (
+                <motion.ul
+                  initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1, transition: spring }}
+                  exit={{ opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.12 } }}
+                  style={{ originY: 0 }}
+                >
+                  {versions.map((v) => (
+                    <li key={v}>
+                      <button
+                        type="button"
+                        className={v === s.version ? "selected" : ""}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          save({ version: v });
+                          setOpen(false);
+                        }}
+                      >
+                        {v}
+                      </button>
+                    </li>
+                  ))}
+                </motion.ul>
+              )}
+            </AnimatePresence>
+          </div>
+          <button
+            className="more"
+            aria-label={t("version.params")}
+            title={t("version.params")}
+            disabled={!s.version}
+            onClick={() => go("build")}
+          >
+            ⋯
+          </button>
+        </div>
+
+        <button
+          className="play"
+          onClick={play}
+          disabled={
+            busy ||
+            !s.version ||
+            !s.username.trim() ||
+            (build.javaMode === "custom" && !build.javaPath.trim())
+          }
+        >
+          {busy ? t("play.busy") : t("play")}
+        </button>
+
+        <button className="cancel" onClick={() => go("general")}>
+          {t("btn.launcher")}
+        </button>
+
+        <AnimatePresence initial={false}>
+          {busy && (
+            <motion.div
+              key="cancel-wrap"
+              style={{ overflow: "hidden" }}
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1, transition: spring }}
+              exit={{ height: 0, opacity: 0, transition: { duration: 0.15 } }}
+            >
+              <button
+                className="cancel"
+                style={{ width: "100%" }}
+                onClick={() => {
+                  setStatus(t("cancelling"));
+                  invoke("cancel");
+                }}
+              >
+                {t("cancel")}
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence initial={false}>
+          {progress !== null && (
+            <motion.div
+              key="progress-wrap"
+              style={{ overflow: "hidden" }}
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1, transition: spring }}
+              exit={{ height: 0, opacity: 0, transition: { duration: 0.15 } }}
+            >
+              <label className="progress">
+                {t("progress", { value: progress })}
+                <progress value={progress} max={100} />
+              </label>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <p role="status">{status}</p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className={`bg${s.bgAnimation ? "" : " still"}`} aria-hidden="true" />
+      <div className={`pulse${busy ? " on" : ""}`} aria-hidden="true" />
+      <motion.main className="card">
+        <style>{css}</style>
+        <AnimatePresence mode="popLayout" custom={dir} initial={false}>
+          <motion.div
+            key={page}
+            custom={dir}
+            variants={pageVariants}
+            initial="enter"
+            animate="center"
+            exit="exit"
+            style={{ display: "grid", gap: 10 }}
+          >
+            {content}
+          </motion.div>
+        </AnimatePresence>
+      </motion.main>
+    </>
   );
 }

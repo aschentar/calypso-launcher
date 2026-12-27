@@ -76,7 +76,7 @@ fn newest_quilt_loader(game_version: &str) -> Result<String, String> {
         })
         .max_by(|a, b| a.0.cmp(&b.0))
         .map(|(_, name)| name);
-    newest.ok_or_else(|| "для этой версии нет стабильного Quilt Loader".to_string())
+    newest.ok_or_else(|| "err.quilt_no_stable".to_string())
 }
 
 fn optifine_versions() -> Vec<String> {
@@ -214,7 +214,7 @@ fn game_version_for(loader: &str, version: &str) -> Result<String, String> {
     if let Some(parent) = profile.as_ref().and_then(|p| p["inheritsFrom"].as_str()) {
         return Ok(parent.to_string());
     }
-    mc_version_of(version).ok_or_else(|| "не удалось определить версию Minecraft".to_string())
+    mc_version_of(version).ok_or_else(|| "err.mc_version_unknown".to_string())
 }
 
 // Рекомендуемая Mojang Java (javaVersion.majorVersion). Сначала смотрим уже скачанный профиль,
@@ -229,7 +229,7 @@ fn required_java(mc: &str) -> Result<JavaNeed, String> {
                 .as_array()
                 .and_then(|list| list.iter().find(|v| v["id"].as_str() == Some(mc)))
                 .and_then(|v| v["url"].as_str())
-                .ok_or_else(|| format!("версия {mc} не найдена в манифесте Mojang"))?;
+                .ok_or_else(|| format!("err.mc_not_in_manifest|{mc}"))?;
             get_json(url)?
         }
     };
@@ -266,7 +266,7 @@ fn find_java(dir: &std::path::Path, depth: u32) -> Option<std::path::PathBuf> {
 // Скачивает Liberica JDK нужной версии с BellSoft, если её ещё нет, и возвращает путь к java.
 fn ensure_liberica(need: &JavaNeed) -> Result<std::path::PathBuf, String> {
     let major = need.major;
-    let base_dir = base::default_main_dir().ok_or("не найдена папка игры")?;
+    let base_dir = base::default_main_dir().ok_or("err.no_game_dir")?;
     let runtime_dir = base_dir.join("runtime");
     let os = if cfg!(target_os = "macos") { "macos" } else { "linux" };
     let arm = std::env::consts::ARCH == "aarch64" && !(os == "macos" && need.x86_only_natives);
@@ -291,7 +291,7 @@ fn ensure_liberica(need: &JavaNeed) -> Result<std::path::PathBuf, String> {
         .iter()
         .filter_map(|r| r.get("downloadUrl")?.as_str())
         .find(|u| u.contains(&needle))
-        .ok_or_else(|| format!("BellSoft не отдал Java {major}"))?;
+        .ok_or_else(|| format!("err.bellsoft_no_java|{major}"))?;
 
     // Распаковываем во временную папку, чтобы оборванная загрузка не выглядела готовой.
     let part = runtime_dir.join(format!("{dir_name}.part"));
@@ -305,7 +305,7 @@ fn ensure_liberica(need: &JavaNeed) -> Result<std::path::PathBuf, String> {
     std::fs::rename(&part, &root).map_err(|e| e.to_string())?;
     std::fs::write(root.join("ok"), url).map_err(|e| e.to_string())?;
 
-    find_java(&root, 0).ok_or_else(|| "в архиве Liberica нет java".to_string())
+    find_java(&root, 0).ok_or_else(|| "err.liberica_no_java".to_string())
 }
 
 // Выбор Java из настроек: авто (Liberica, потом Mojang), системная или указанный вручную путь.
@@ -320,7 +320,7 @@ fn java_policy(
         "custom" => {
             let path = std::path::PathBuf::from(custom.unwrap_or("").trim());
             if !path.is_file() {
-                return Err(format!("Java не найдена по пути: {}", path.display()));
+                return Err(format!("err.java_path_missing|{}", path.display()));
             }
             Ok(base::JvmPolicy::Static(path))
         }
@@ -357,7 +357,7 @@ fn install(
 ) -> Result<base::Game, String> {
     // Своя папка игры на каждую пару "загрузчик + версия": моды не смешиваются.
     let game_dir = base::default_main_dir()
-        .ok_or("не найдена папка игры")?
+        .ok_or("err.no_game_dir")?
         .join("instances")
         .join(format!("{loader}-{version}"));
     std::fs::create_dir_all(&game_dir).map_err(|e| e.to_string())?;
@@ -389,7 +389,7 @@ fn install(
             let name = repo
                 .find_latest(&version, true)
                 .or_else(|| repo.find_latest(&version, false))
-                .ok_or("для этой версии нет загрузчика")?
+                .ok_or("err.forge_no_loader")?
                 .name()
                 .to_string();
             let mut installer = forge::Installer::new(kind, name);
@@ -399,7 +399,7 @@ fn install(
         }
         "optifine" => {
             // Подпись "OptiFine 1.12.2" может соответствовать папке "OptiFine 1.12.2" или "1.12.2".
-            let dir = base::default_main_dir().ok_or("не найдена папка игры")?;
+            let dir = base::default_main_dir().ok_or("err.no_game_dir")?;
             let prefixed = format!("OptiFine {version}");
             let folder = if dir.join("versions").join(&prefixed).is_dir() {
                 prefixed
@@ -430,8 +430,9 @@ async fn play(
     loader: String,
     java_mode: String,
     java_path: Option<String>,
+    jvm_args: String,
 ) -> Result<bool, String> {
-    let memory = memory.clamp(1, 16);
+    let memory = memory.max(1);
     CANCEL.store(false, Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
         let policy = java_policy(&java_mode, java_path.as_deref(), &loader, &version)?;
@@ -449,6 +450,8 @@ async fn play(
             return Ok(false);
         }
         game.jvm_args.push(format!("-Xmx{memory}G"));
+        // Аргументы пользователя идут после -Xmx, поэтому могут его переопределить.
+        game.jvm_args.extend(jvm_args.split_whitespace().map(str::to_string));
         game.spawn().map_err(|e| e.to_string())?;
         Ok(true)
     })
@@ -458,7 +461,7 @@ async fn play(
 
 #[tauri::command]
 fn open_game_dir() -> Result<(), String> {
-    let dir = base::default_main_dir().ok_or("не найдена папка игры")?;
+    let dir = base::default_main_dir().ok_or("err.no_game_dir")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let profiles = dir.join("launcher_profiles.json");
     if !profiles.exists() {
