@@ -13,6 +13,8 @@ jobs:
         include:
           - platform: windows-latest
           - platform: ubuntu-22.04
+          # Apple Silicon build. Add a macos-13 entry for Intel Macs.
+          - platform: macos-latest
 
     runs-on: ${{ matrix.platform }}
     permissions:
