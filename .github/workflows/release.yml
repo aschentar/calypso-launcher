@@ -12,9 +12,18 @@ jobs:
       matrix:
         include:
           - platform: windows-latest
+            targets: ""
+            args: ""
           - platform: ubuntu-22.04
-          # Apple Silicon build. Add a macos-13 entry for Intel Macs.
+            targets: ""
+            args: ""
+          # Separate builds keep each .dmg smaller than one universal binary.
           - platform: macos-latest
+            targets: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - platform: macos-latest
+            targets: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
 
     runs-on: ${{ matrix.platform }}
     permissions:
@@ -41,7 +50,10 @@ jobs:
           node-version: 20
           cache: npm
 
+      # Installs the target for the architecture this entry builds.
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
 
       - run: npm ci
 
@@ -55,3 +67,4 @@ jobs:
           releaseBody: "Beta build. Download the installer below. Linux needs webkit2gtk-4.1 installed."
           releaseDraft: true
           prerelease: true
+          args: ${{ matrix.args }}
