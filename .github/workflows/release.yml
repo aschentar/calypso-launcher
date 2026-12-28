@@ -7,11 +7,32 @@ on:
 
 jobs:
   release:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+          - platform: ubuntu-22.04
+
+    runs-on: ${{ matrix.platform }}
     permissions:
       contents: write
+
     steps:
       - uses: actions/checkout@v4
+
+      # Linux needs the WebKitGTK and GTK development packages that Tauri links against.
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            librsvg2-dev \
+            libayatana-appindicator3-dev \
+            libxdo-dev \
+            libssl-dev
 
       - uses: actions/setup-node@v4
         with:
@@ -22,12 +43,13 @@ jobs:
 
       - run: npm ci
 
+      # Each matrix entry uploads its own artifacts to the same draft release.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Calypso ${{ github.ref_name }}"
-          releaseBody: "Beta build. Download the installer below."
+          releaseBody: "Beta build. Download the installer below. Linux needs webkit2gtk-4.1 installed."
           releaseDraft: true
           prerelease: true
