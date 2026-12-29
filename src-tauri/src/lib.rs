@@ -62,7 +62,7 @@ fn forge_supported(loader: forge::Loader) -> HashSet<String> {
         .unwrap_or_default()
 }
 
-// Meta Quilt не помечает стабильные сборки, поэтому выбираем старшую по номеру сами.
+// Meta does not mark stable Quilt builds, so the highest version number is picked here.
 fn newest_quilt_loader(game_version: &str) -> Result<String, String> {
     let api = fabric::Api::new(fabric::Loader::Quilt);
     let versions = api
@@ -94,7 +94,7 @@ fn optifine_versions() -> Vec<String> {
     names
 }
 
-// Подпись в списке: "OptiFine 1.12.2" для папки "OptiFine 1.12.2" и "OptiFine 1.12.2-OptiFine_HD" для "1.12.2-OptiFine_HD".
+// List label: "OptiFine 1.12.2" for folder "OptiFine 1.12.2", and "OptiFine 1.12.2-OptiFine_HD" for folder "1.12.2-OptiFine_HD".
 fn optifine_label(folder: &str) -> String {
     if folder.starts_with("OptiFine") {
         folder.to_string()
@@ -103,7 +103,7 @@ fn optifine_label(folder: &str) -> String {
     }
 }
 
-// Установщик OptiFine пишет в профиль "type": "modified", а portablemc такого типа не знает.
+// The OptiFine installer writes "type": "modified" into the profile, which portablemc does not recognize.
 fn fix_optifine_profile(dir: &std::path::Path, folder: &str) -> Result<(), String> {
     let path = dir.join("versions").join(folder).join(format!("{folder}.json"));
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -120,7 +120,7 @@ fn fix_optifine_profile(dir: &std::path::Path, folder: &str) -> Result<(), Strin
 }
 
 fn optifine_matches(mc: &str, folder: &str) -> bool {
-    // Бывают две формы имени: "1.12.2-OptiFine_HD_U_G5" и "OptiFine 1.12.2".
+    // Two name forms exist: "1.12.2-OptiFine_HD_U_G5" and "OptiFine 1.12.2".
     let version_part = match folder.strip_prefix("OptiFine") {
         Some(rest) => rest.trim_start_matches(|c: char| c == '-' || c == '_' || c == ' '),
         None => folder,
@@ -179,7 +179,7 @@ async fn list_versions(all: bool) -> Result<Vec<String>, String> {
     .map_err(|e| e.to_string())?
 }
 
-// Версия Minecraft из имени профиля: "1.12.2", "1.12.2-OptiFine_HD" или "OptiFine 1.12.2".
+// Minecraft version from a profile name: "1.12.2", "1.12.2-OptiFine_HD" or "OptiFine 1.12.2".
 fn mc_version_of(version: &str) -> Option<String> {
     let rest = version.strip_prefix("OptiFine").unwrap_or(version);
     let rest = rest.trim_start_matches(|c: char| c == ' ' || c == '-' || c == '_');
@@ -194,7 +194,7 @@ fn get_json(url: &str) -> Result<serde_json::Value, String> {
 
 struct JavaNeed {
     major: u32,
-    // Версии до 1.19 не имеют ARM-библиотек для Mac, им нужна Java x86 (через Rosetta).
+    // Versions before 1.19 have no ARM libraries for Mac and need x86 Java (via Rosetta).
     x86_only_natives: bool,
 }
 
@@ -204,7 +204,7 @@ fn read_local_profile(name: &str) -> Option<serde_json::Value> {
     serde_json::from_str(&text).ok()
 }
 
-// Имя версии Minecraft, на которой основан запуск.
+// Minecraft version that the launch is based on.
 fn game_version_for(loader: &str, version: &str) -> Result<String, String> {
     if loader != "optifine" {
         return Ok(version.to_string());
@@ -217,8 +217,8 @@ fn game_version_for(loader: &str, version: &str) -> Result<String, String> {
     mc_version_of(version).ok_or_else(|| "err.mc_version_unknown".to_string())
 }
 
-// Рекомендуемая Mojang Java (javaVersion.majorVersion). Сначала смотрим уже скачанный профиль,
-// чтобы установленные версии запускались без сети.
+// Mojang's recommended Java (javaVersion.majorVersion). The local profile is checked first,
+// so installed versions launch without a network connection.
 fn required_java(mc: &str) -> Result<JavaNeed, String> {
     let meta = match read_local_profile(mc) {
         Some(meta) => meta,
@@ -234,14 +234,14 @@ fn required_java(mc: &str) -> Result<JavaNeed, String> {
         }
     };
     Ok(JavaNeed {
-        // Старые версии не указывают javaVersion, для них Java 8.
+        // Old versions do not declare javaVersion; they use Java 8.
         major: meta["javaVersion"]["majorVersion"].as_u64().unwrap_or(8) as u32,
-        // 1.19 вышла 2022-06-07.
+        // 1.19 was released on 2022-06-07.
         x86_only_natives: meta["releaseTime"].as_str().is_some_and(|t| t < "2022-06-07"),
     })
 }
 
-// Ищет bin/java внутри распакованного JDK (на macOS путь вида Contents/Home/bin/java).
+// Finds bin/java inside an unpacked JDK (on macOS the path looks like Contents/Home/bin/java).
 fn find_java(dir: &std::path::Path, depth: u32) -> Option<std::path::PathBuf> {
     if depth > 4 {
         return None;
@@ -263,7 +263,7 @@ fn find_java(dir: &std::path::Path, depth: u32) -> Option<std::path::PathBuf> {
     None
 }
 
-// Скачивает Liberica JDK нужной версии с BellSoft, если её ещё нет, и возвращает путь к java.
+// Downloads the Liberica JDK for this version from BellSoft if it is missing, and returns the path to java.
 fn ensure_liberica(need: &JavaNeed) -> Result<std::path::PathBuf, String> {
     let major = need.major;
     let base_dir = base::default_main_dir().ok_or("err.no_game_dir")?;
@@ -273,7 +273,7 @@ fn ensure_liberica(need: &JavaNeed) -> Result<std::path::PathBuf, String> {
     let arch = if arm { "arm" } else { "x86" };
     let dir_name = format!("liberica-{major}-{arch}");
     let root = runtime_dir.join(&dir_name);
-    // Маркер "ok" появляется только после успешной распаковки.
+    // The "ok" marker is written only after a successful unpack.
     if root.join("ok").is_file() {
         if let Some(java) = find_java(&root, 0) {
             return Ok(java);
@@ -286,21 +286,53 @@ fn ensure_liberica(need: &JavaNeed) -> Result<std::path::PathBuf, String> {
     let response = ureq::get(&list_url).call().map_err(|e| e.to_string())?;
     let releases: Vec<serde_json::Value> =
         serde_json::from_reader(response.into_reader()).map_err(|e| e.to_string())?;
-    let needle = format!("bellsoft-jdk{major}");
-    let url = releases
-        .iter()
-        .filter_map(|r| r.get("downloadUrl")?.as_str())
-        .find(|u| u.contains(&needle))
-        .ok_or_else(|| format!("err.bellsoft_no_java|{major}"))?;
+    use sha1::Digest;
+    use std::io::{Read, Write};
 
-    // Распаковываем во временную папку, чтобы оборванная загрузка не выглядела готовой.
+    let needle = format!("bellsoft-jdk{major}");
+    let entry = releases
+        .iter()
+        .find(|r| r.get("downloadUrl").and_then(|u| u.as_str()).is_some_and(|u| u.contains(&needle)))
+        .ok_or_else(|| format!("err.bellsoft_no_java|{major}"))?;
+    let url = entry["downloadUrl"]
+        .as_str()
+        .ok_or_else(|| format!("err.bellsoft_no_java|{major}"))?;
+    // BellSoft lists a SHA-1 for every archive. Without it, or on a mismatch, nothing is unpacked.
+    let expected = entry["sha1"].as_str().ok_or("err.liberica_checksum")?;
+
+    // Download to a file first, hashing while it arrives, so the archive is checked before unpacking.
+    std::fs::create_dir_all(&runtime_dir).map_err(|e| e.to_string())?;
+    let archive = runtime_dir.join(format!("{dir_name}.tar.gz"));
+    {
+        let mut out = std::fs::File::create(&archive).map_err(|e| e.to_string())?;
+        let mut reader = ureq::get(url).call().map_err(|e| e.to_string())?.into_reader();
+        let mut hasher = sha1::Sha1::new();
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+            out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        }
+        out.flush().map_err(|e| e.to_string())?;
+        let actual = format!("{:x}", hasher.finalize());
+        if !actual.eq_ignore_ascii_case(expected) {
+            let _ = std::fs::remove_file(&archive);
+            return Err("err.liberica_checksum".to_string());
+        }
+    }
+
+    // Unpack into a temporary folder so an interrupted unpack does not look complete.
     let part = runtime_dir.join(format!("{dir_name}.part"));
     let _ = std::fs::remove_dir_all(&part);
     std::fs::create_dir_all(&part).map_err(|e| e.to_string())?;
-    let reader = ureq::get(url).call().map_err(|e| e.to_string())?.into_reader();
-    tar::Archive::new(flate2::read::GzDecoder::new(reader))
+    let file = std::fs::File::open(&archive).map_err(|e| e.to_string())?;
+    tar::Archive::new(flate2::read::GzDecoder::new(file))
         .unpack(&part)
         .map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&archive);
     let _ = std::fs::remove_dir_all(&root);
     std::fs::rename(&part, &root).map_err(|e| e.to_string())?;
     std::fs::write(root.join("ok"), url).map_err(|e| e.to_string())?;
@@ -308,7 +340,7 @@ fn ensure_liberica(need: &JavaNeed) -> Result<std::path::PathBuf, String> {
     find_java(&root, 0).ok_or_else(|| "err.liberica_no_java".to_string())
 }
 
-// Выбор Java из настроек: авто (Liberica, потом Mojang), системная или указанный вручную путь.
+// Java from settings: auto (Liberica, then Mojang), system, or a manually given path.
 fn java_policy(
     mode: &str,
     custom: Option<&str>,
@@ -342,7 +374,7 @@ fn java_policy(
     }
 }
 
-// Java и папка игры. libraries, assets и versions остаются общими.
+// Java and game folder. libraries, assets and versions stay shared.
 fn apply_jvm(installer: &mut base::Installer, java: &base::JvmPolicy, game_dir: &std::path::Path) {
     installer.set_jvm_policy(java.clone());
     installer.set_mc_dir(game_dir);
@@ -355,7 +387,7 @@ fn install(
     progress: Progress,
     java: base::JvmPolicy,
 ) -> Result<base::Game, String> {
-    // Своя папка игры на каждую пару "загрузчик + версия": моды не смешиваются.
+    // Each loader + version pair gets its own game folder, so mods do not mix.
     let game_dir = base::default_main_dir()
         .ok_or("err.no_game_dir")?
         .join("instances")
@@ -398,7 +430,7 @@ fn install(
             installer.install(progress).map_err(|e| e.to_string())
         }
         "optifine" => {
-            // Подпись "OptiFine 1.12.2" может соответствовать папке "OptiFine 1.12.2" или "1.12.2".
+            // The label "OptiFine 1.12.2" may match folder "OptiFine 1.12.2" or "1.12.2".
             let dir = base::default_main_dir().ok_or("err.no_game_dir")?;
             let prefixed = format!("OptiFine {version}");
             let folder = if dir.join("versions").join(&prefixed).is_dir() {
@@ -421,6 +453,147 @@ fn install(
     }
 }
 
+// Instance folder: the same one install() picks for a loader + version pair.
+fn instance_dir(loader: &str, version: &str) -> Result<std::path::PathBuf, String> {
+    Ok(base::default_main_dir()
+        .ok_or("err.no_game_dir")?
+        .join("instances")
+        .join(format!("{loader}-{version}")))
+}
+
+// options.txt keys for a preset and Minecraft version.
+// None means "keep", an unknown preset, or an unrecognized version (snapshots etc.): nothing is written.
+// In 1.7–1.8 the render distance is also in chunks; checked in the in-game menu (value 2 shows as "2 chunks").
+fn graphics_values(version: &str, preset: &str) -> Option<Vec<(&'static str, &'static str)>> {
+    let level: usize = match preset {
+        "weak" => 0,
+        "medium" => 1,
+        "strong" => 2,
+        _ => return None,
+    };
+    let particles = ["2", "1", "0"][level];
+    let mc = mc_version_of(version)?;
+    let mut parts = mc.split('.');
+    let major: u32 = parts.next()?.parse().ok()?;
+    if major >= 26 {
+        return Some(vec![
+            ("renderDistance", ["6", "10", "16"][level]),
+            ("simulationDistance", ["5", "8", "12"][level]),
+            ("graphicsPreset", ["\"fast\"", "\"fancy\"", "\"fancy\""][level]),
+            ("particles", particles),
+            ("maxFps", ["60", "120", "240"][level]),
+        ]);
+    }
+    if major != 1 {
+        return None;
+    }
+    let minor: u32 = parts.next()?.parse().ok()?;
+    let fancy = ["false", "true", "true"][level];
+    let mode = ["0", "1", "1"][level];
+    let distance = ["6", "10", "16"][level];
+    let fps = ["60", "120", "240"][level];
+    Some(match minor {
+        // 1.7–1.8: render distance in chunks, fancy graphics and particles.
+        0..=8 => vec![
+            ("renderDistance", distance),
+            ("fancyGraphics", fancy),
+            ("particles", particles),
+        ],
+        // 1.9–1.13: both graphics keys are written; the game ignores the one it does not use.
+        9..=13 => vec![
+            ("renderDistance", distance),
+            ("fancyGraphics", fancy),
+            ("graphicsMode", mode),
+            ("particles", particles),
+            ("maxFps", fps),
+        ],
+        // 1.14–1.17
+        14..=17 => vec![
+            ("renderDistance", distance),
+            ("graphicsMode", mode),
+            ("particles", particles),
+            ("maxFps", fps),
+        ],
+        // 1.18–1.25
+        _ => vec![
+            ("renderDistance", distance),
+            ("simulationDistance", ["5", "8", "12"][level]),
+            ("graphicsMode", mode),
+            ("particles", particles),
+            ("maxFps", fps),
+        ],
+    })
+}
+
+// Changes only the graphics keys in the instance's options.txt; other lines are left alone.
+fn apply_graphics(dir: &std::path::Path, preset: &str, version: &str) -> Result<(), String> {
+    let Some(values) = graphics_values(version, preset) else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = dir.join("options.txt");
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut lines: Vec<String> = old.lines().map(str::to_string).collect();
+    for (key, value) in values {
+        let prefix = format!("{key}:");
+        match lines.iter_mut().find(|line| line.starts_with(&prefix)) {
+            Some(line) => *line = format!("{prefix}{value}"),
+            None => lines.push(format!("{prefix}{value}")),
+        }
+    }
+    std::fs::write(&path, lines.join("\n") + "\n").map_err(|e| e.to_string())
+}
+
+// On macOS, downloads the natives jar listed in the version JSON when the natives folder lacks
+// the needed .dylib files, then extracts them. Requires the system unzip tool (present on every Mac).
+fn ensure_natives_osx(version: &str, natives: &std::path::Path) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Ok(());
+    }
+    let main = base::default_main_dir().ok_or("err.no_game_dir")?;
+    let json_path = main.join("versions").join(version).join(format!("{version}.json"));
+    let Ok(text) = std::fs::read_to_string(&json_path) else {
+        return Ok(());
+    };
+    let profile: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let Some(libs) = profile["libraries"].as_array() else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(natives).map_err(|e| e.to_string())?;
+    for lib in libs {
+        let Some(classifier) = lib["natives"]["osx"].as_str() else {
+            continue;
+        };
+        let info = &lib["downloads"]["classifiers"][classifier];
+        let (Some(rel), Some(url)) = (info["path"].as_str(), info["url"].as_str()) else {
+            continue;
+        };
+        let jar = main.join("libraries").join(rel);
+        if !jar.exists() {
+            if let Some(parent) = jar.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let response = ureq::get(url).call().map_err(|e| e.to_string())?;
+            let mut file = std::fs::File::create(&jar).map_err(|e| e.to_string())?;
+            std::io::copy(&mut response.into_reader(), &mut file).map_err(|e| e.to_string())?;
+        }
+        // LWJGL 2 and jinput ship macOS libraries as both .dylib and .jnilib.
+        // unzip exit code 11 means the archive had no matching files; for such a jar that is not an error.
+        let status = std::process::Command::new("unzip")
+            .args(["-o", "-j"])
+            .arg(&jar)
+            .args(["*.dylib", "*.jnilib"])
+            .arg("-d")
+            .arg(natives)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !status.success() && status.code() != Some(11) {
+            return Err(format!("unzip failed for {rel}"));
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn play(
     app: AppHandle,
@@ -436,6 +609,7 @@ async fn play(
     CANCEL.store(false, Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
         let policy = java_policy(&java_mode, java_path.as_deref(), &loader, &version)?;
+        let mc_version = version.clone();
         let progress = Progress { app, last: u64::MAX };
 
         let result = panic::catch_unwind(AssertUnwindSafe(|| {
@@ -450,13 +624,62 @@ async fn play(
             return Ok(false);
         }
         game.jvm_args.push(format!("-Xmx{memory}G"));
-        // Аргументы пользователя идут после -Xmx, поэтому могут его переопределить.
+        // User arguments come after -Xmx, so they can override it.
         game.jvm_args.extend(jvm_args.split_whitespace().map(str::to_string));
+        if let Some(natives) = game.jvm_args.iter().find_map(|a| a.strip_prefix("-Djava.library.path=")) {
+            ensure_natives_osx(&mc_version, std::path::Path::new(natives))?;
+        }
         game.spawn().map_err(|e| e.to_string())?;
         Ok(true)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+// Opens a link in the browser or mail client. Only https and mailto links are passed on.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("mailto:")) {
+        return Err("err.bad_url".to_string());
+    }
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program)
+        .arg(&url)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// Writes the graphics preset once, when the user picks it. Launches do not touch options.txt again.
+#[tauri::command]
+fn apply_graphics_preset(loader: String, version: String, preset: String) -> Result<(), String> {
+    let dir = instance_dir(&loader, &version)?;
+    apply_graphics(&dir, &preset, &version)
+}
+
+// Instance mods folder: created if missing, then opened in the system file manager.
+#[tauri::command]
+fn open_mods_dir(loader: String, version: String) -> Result<(), String> {
+    let mods = instance_dir(&loader, &version)?.join("mods");
+    std::fs::create_dir_all(&mods).map_err(|e| e.to_string())?;
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program)
+        .arg(&mods)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -484,7 +707,9 @@ fn open_game_dir() -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![list_versions, play, cancel, open_game_dir])
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .invoke_handler(tauri::generate_handler![list_versions, play, cancel, open_game_dir, open_mods_dir, apply_graphics_preset, open_url])
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение");
 }
