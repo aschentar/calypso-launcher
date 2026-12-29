@@ -97,8 +97,6 @@ npm run tauri build    # build an installer for your platform
 
 On Linux, the build needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev` and `libayatana-appindicator3-dev`. On macOS and Windows, the Tauri prerequisites are enough.
 
-See [RELEASING.md](RELEASING.md) for how to publish a release.
-
 ### Contributing
 
 - **Bug reports:** open an issue with your OS, the Calypso version, steps to reproduce, and logs if you have them.
