@@ -11,9 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # MSI does not accept a pre-release suffix such as -beta.1, so Windows builds only the NSIS installer.
           - platform: windows-latest
             targets: ""
-            args: ""
+            args: "--bundles nsis"
           - platform: ubuntu-22.04
             targets: ""
             args: ""
