@@ -97,8 +97,6 @@ npm run tauri build    # сборка установщика для твоей �
 
 На Linux для сборки нужны `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev` и `libayatana-appindicator3-dev`. На macOS и Windows достаточно требований Tauri.
 
-Выпуск релиза описан в [RELEASING.md](RELEASING.md).
-
 ### Вклад в проект
 
 - **Баг-репорты:** создай issue и укажи ОС, версию Calypso, шаги для воспроизведения и логи, если есть.
