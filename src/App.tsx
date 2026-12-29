@@ -4,22 +4,19 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
 import { makeT, resolveLang, translateError } from "./i18n";
-import { buildOf, useSettings } from "./settingsStore";
+import { buildOf, pushRecent, renameRecent, saveBuild, splitVersion, useRecent, useSettings } from "./settingsStore";
 import { css } from "./styles";
+import { pageVariants, spring } from "./motionPresets";
 import { BuildPage, GeneralPage } from "./Pages";
+import { relaunch } from "@tauri-apps/plugin-process";
+import type { Update } from "@tauri-apps/plugin-updater";
+import { RELEASES_URL, findUpdate, isMac } from "./updates";
 
 type Page = "main" | "build" | "general";
 
 // Screen depth: moving to a deeper screen slides left, going back slides right.
 const DEPTH: Record<Page, number> = { main: 0, general: 1, build: 1 };
 
-const spring = { type: "spring", stiffness: 420, damping: 38, mass: 0.9 } as const;
-
-const pageVariants = {
-  enter: (d: number) => ({ x: d * 36, opacity: 0 }),
-  center: { x: 0, opacity: 1, transition: spring },
-  exit: (d: number) => ({ x: d * -36, opacity: 0, transition: { duration: 0.15 } }),
-};
 
 export default function App() {
   const [s, save] = useSettings();
@@ -31,6 +28,17 @@ export default function App() {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
+  const [update, setUpdate] = useState<Update | null>(null);
+  const [updateHidden, setUpdateHidden] = useState(false);
+  const recent = useRecent();
+  // Version whose rename field is open; null when none is.
+  const [editing, setEditing] = useState<string | null>(null);
+  // Recent list is open by default; its state is kept between launches.
+  const [recentOpen, setRecentOpen] = useState(() => localStorage.getItem("calypso.recentOpen") !== "0");
+
+  useEffect(() => {
+    localStorage.setItem("calypso.recentOpen", recentOpen ? "1" : "0");
+  }, [recentOpen]);
 
   const build = buildOf(s, s.version);
 
@@ -47,6 +55,10 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = resolveLang(s.lang);
   }, [s.lang]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = s.theme;
+  }, [s.theme]);
 
   // Pause background animation while the window is minimized or hidden.
   useEffect(() => {
@@ -65,6 +77,11 @@ export default function App() {
     };
   }, []);
 
+  // Looks for a newer build once, when the launcher opens. Nothing is installed without a click.
+  useEffect(() => {
+    findUpdate().then(setUpdate);
+  }, []);
+
   // Reload the list when the snapshots option changes on the general page.
   useEffect(() => {
     invoke<string[]>("list_versions", { all: s.all })
@@ -80,6 +97,20 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.all]);
 
+  async function installUpdate() {
+    if (!update) return;
+    setBusy(true);
+    setStatus(t("update.downloading"));
+    try {
+      await update.downloadAndInstall();
+      await relaunch();
+    } catch (error) {
+      setStatus(t("update.failed", { error: String(error) }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function play() {
     setOpen(false);
     setBusy(true);
@@ -87,6 +118,12 @@ export default function App() {
     setStatus(t("status.checking"));
     const space = s.version.indexOf(" ");
     try {
+      // A version with no preset of its own takes the default once: write it, then keep it as its own.
+      if (!s.builds[s.version]?.graphics && build.graphics !== "keep") {
+        const { loader, version } = splitVersion(s.version);
+        await invoke("apply_graphics_preset", { loader, version, preset: build.graphics }).catch(() => {});
+        saveBuild(s.version, { graphics: build.graphics });
+      }
       const launched = await invoke<boolean>("play", {
         username: s.username.trim(),
         version: s.version.slice(space + 1),
@@ -98,7 +135,12 @@ export default function App() {
       });
       setStatus(launched ? t("status.launched") : t("status.cancelled"));
       if (launched) {
-        await getCurrentWindow().minimize().catch(() => {});
+        pushRecent(s.version);
+        if (s.afterLaunch === "close") {
+          await getCurrentWindow().close().catch(() => {});
+        } else if (s.afterLaunch === "minimize") {
+          await getCurrentWindow().minimize().catch(() => {});
+        }
       }
     } catch (error) {
       setStatus(t("status.play_failed", { error: translateError(String(error), t) }));
@@ -143,10 +185,11 @@ export default function App() {
             <AnimatePresence>
               {open && (
                 <motion.ul
-                  initial={{ opacity: 0, y: -6, scale: 0.97 }}
-                  animate={{ opacity: 1, y: 0, scale: 1, transition: spring }}
-                  exit={{ opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.12 } }}
-                  style={{ originY: 0 }}
+                  className="menu"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0, transition: spring }}
+                  exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
+                  style={{ willChange: "transform, opacity" }}
                 >
                   {versions.map((v) => (
                     <li key={v}>
@@ -174,9 +217,29 @@ export default function App() {
             disabled={!s.version}
             onClick={() => go("build")}
           >
-            ⋯
+            ⚙
           </button>
         </div>
+
+        {update && !updateHidden && (
+          <div className="update">
+            <span>{t("update.available", { value: update.version })}</span>
+            <div className="update-actions">
+              {isMac ? (
+                <button onClick={() => invoke("open_url", { url: RELEASES_URL }).catch(() => {})}>
+                  {t("update.download")}
+                </button>
+              ) : (
+                <button onClick={installUpdate} disabled={busy}>
+                  {t("update.install")}
+                </button>
+              )}
+              <button className="cancel" onClick={() => setUpdateHidden(true)}>
+                {t("update.later")}
+              </button>
+            </div>
+          </div>
+        )}
 
         <button
           className="play"
@@ -244,6 +307,81 @@ export default function App() {
     <>
       <div className={`bg${s.bgAnimation ? "" : " still"}`} aria-hidden="true" />
       <div className={`pulse${busy ? " on" : ""}`} aria-hidden="true" />
+      <div className="stage">
+      <AnimatePresence initial={false}>
+      {page === "main" && s.showRecent && recent.length > 0 && (
+        <motion.aside
+          key="recent"
+          className="recent"
+          aria-label={t("recent.title")}
+          initial={{ opacity: 0, x: -24 }}
+          animate={{ opacity: 1, x: 0, transition: spring }}
+          exit={{ opacity: 0, x: -24, transition: { duration: 0.15 } }}
+        >
+          <button
+            type="button"
+            className="recent-head"
+            aria-expanded={recentOpen}
+            onClick={() => setRecentOpen(!recentOpen)}
+          >
+            <h2>{t("recent.title")}</h2>
+            <span aria-hidden="true">{recentOpen ? "▾" : "▸"}</span>
+          </button>
+          <AnimatePresence initial={false}>
+          {recentOpen && (
+          <motion.ul
+            key="recent-list"
+            style={{ overflow: "hidden" }}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1, transition: spring }}
+            exit={{ height: 0, opacity: 0, transition: { duration: 0.15 } }}
+          >
+            {recent.map((e) => (
+              <li key={e.version} className={e.version === s.version ? "selected" : ""}>
+                {editing === e.version ? (
+                  <input
+                    autoFocus
+                    defaultValue={e.name}
+                    maxLength={32}
+                    placeholder={e.version}
+                    onBlur={(ev) => {
+                      renameRecent(e.version, ev.currentTarget.value);
+                      setEditing(null);
+                    }}
+                    onKeyDown={(ev) => {
+                      if (ev.key === "Enter") ev.currentTarget.blur();
+                      // Escape restores the old name; the save happens in onBlur.
+                      if (ev.key === "Escape") {
+                        ev.currentTarget.value = e.name;
+                        ev.currentTarget.blur();
+                      }
+                    }}
+                  />
+                ) : (
+                  <>
+                    <button type="button" className="recent-pick" onClick={() => save({ version: e.version })}>
+                      <b>{e.name || e.version}</b>
+                      {e.name && <small>{e.version}</small>}
+                    </button>
+                    <button
+                      type="button"
+                      className="recent-edit"
+                      aria-label={t("recent.rename")}
+                      title={t("recent.rename")}
+                      onClick={() => setEditing(e.version)}
+                    >
+                      ✎
+                    </button>
+                  </>
+                )}
+              </li>
+            ))}
+          </motion.ul>
+          )}
+          </AnimatePresence>
+        </motion.aside>
+      )}
+      </AnimatePresence>
       <motion.main className="card">
         <style>{css}</style>
         <AnimatePresence mode="popLayout" custom={dir} initial={false}>
@@ -260,6 +398,7 @@ export default function App() {
           </motion.div>
         </AnimatePresence>
       </motion.main>
+      </div>
     </>
   );
 }

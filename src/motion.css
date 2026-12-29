@@ -1,10 +1,6 @@
 :root { --ease-out: cubic-bezier(0.32, 0.72, 0, 1); }
 
-/* Card scales with the window: 340px minimum, up to 760px on wide screens. */
-main.card {
-  width: clamp(340px, 42vw, 760px);
-  position: relative;
-}
+.card { position: relative; }
 
 button, input, select, .field, .picker li button {
   transition:
@@ -16,7 +12,7 @@ button, input, select, .field, .picker li button {
     opacity .2s var(--ease-out);
 }
 
-button:active:not(:disabled) {
+button:active:not(:disabled):not([aria-disabled="true"]) {
   transform: scale(.97);
   transition-duration: .08s;
 }
@@ -26,4 +22,12 @@ button:active:not(:disabled) {
     transition: none !important;
     animation: none !important;
   }
+}
+
+.spinner { animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* The spinner is the only progress cue on the button, so it keeps turning */
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: spin 1.6s linear infinite !important; }
 }
